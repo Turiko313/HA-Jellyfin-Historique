@@ -123,6 +123,36 @@ class RapportTest(unittest.TestCase):
         self.assertEqual(list(history[ADMIN]),[FILM])
         self.assertEqual(history[ADMIN][FILM]["tier"],"P3")
 
+    def test_archive_refuse_un_compte_sans_droits_avant_le_journal(self):
+        historique = {}
+        pack = ([(DEBUT_MS, FILM, "P5", False)], False, "20260101")
+        for droit in (False, "true", None):
+            with self.subTest(droit=droit):
+                self.personnes[0]["Policy"]["IsAdministrator"] = droit
+                self.appels.clear()
+                with self.assertRaises(PermissionError):
+                    rapport.sync_archive(self.repondre, pack, historique)
+                self.assertEqual(self.appels, [("Users/Me", {}), ("Users", {})])
+                self.assertEqual(historique, {})
+
+    def test_archive_preservee_en_panne_puis_actualisee_sans_doublon(self):
+        historique = {}
+        self.lignes = [evenement("VideoPlayback")]
+        ancien = ([(DEBUT_MS, FILM, "P5", False)], False, "20260101")
+        recent = ([(DEBUT_MS + 1000, FILM, "P3", False)], False, "20260101")
+        rapport.sync_archive(self.repondre, ancien, historique)
+        sauvegarde = json.loads(json.dumps(historique))
+        self.assertEqual(sauvegarde[ADMIN][FILM]["tier"], "P5")
+        self.pannes = {("Items", None)}
+        rapport.sync_archive(self.repondre, recent, historique)
+        self.assertEqual(historique, sauvegarde)
+        self.pannes.clear()
+        for _ in range(2):
+            rapport.sync_archive(self.repondre, recent, historique)
+            self.assertEqual(list(historique[ADMIN]), [FILM])
+            self.assertEqual(historique[ADMIN][FILM]["tier"], "P3")
+            self.assertNotIn(PRIVE, json.dumps(historique))
+
     def test_palier(self):
         f={"Name":"FFmpeg.Transcode-2026-01-01_00-00-00_"+FILM+"_12345678.log"}
         pack=rapport.encoding_jobs([f],lambda n:" -codec:v:0 hevc_nvenc -preset p5",rapport.timezone.utc)
